@@ -11,11 +11,15 @@ import javax.servlet.http.HttpSession;
 
 import dto.UserDto;
 
+/* Описание (2026): сессия - объект на сервере, который Tomcat помнит между запросами одного браузера.
+ * req.getSession() при первом обращении создаёт сессию и отдаёт браузеру cookie JSESSIONID; со следующими
+ * запросами браузер возвращает эту cookie, и Tomcat находит ту же сессию. Здесь в сессию кладётся тестовый
+ * пользователь - после этого header.jsp на всех страницах показывает кнопку Log out. */
 @WebServlet("/sessions")
 public class SessionServlet extends HttpServlet{
 
 	private static final String USER = "user";
-	
+
 	@Override
 	protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
 		HttpSession session = req.getSession();
@@ -23,10 +27,16 @@ public class SessionServlet extends HttpServlet{
 		if (user == null) {
 			user = UserDto.builder()
 					.id(25L)
-					.mail("test@gamil.com")
+					// fix 2026: опечатка gamil.com (настоящий чужой домен) -> example.com, домен для примеров
+					.mail("test@example.com")
 					.build();
 			session.setAttribute(USER, user);
 		}
 		System.out.println(session.isNew());
+		// 2026: ответ был пустой (isNew печатался только в лог Tomcat) - теперь то же видно и в браузере
+		resp.setContentType("text/plain");
+		resp.setCharacterEncoding("UTF-8");
+		resp.getWriter().write("session id: " + session.getId() + "\nnew session: " + session.isNew()
+				+ "\nuser in session: " + user + "\n");
 	}
 }

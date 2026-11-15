@@ -6,10 +6,12 @@ import java.util.stream.Collectors;
 import dao.TicketDao;
 import dto.TicketDto;
 
+/* Описание (2026): сервис билетов: билеты рейса из TicketDao -> TicketDto (id, рейс, место). */
 public class TicketService {
-	private static final TicketService INSTANSE = new TicketService();
+	// fix 2026: опечатки INSTANSE -> INSTANCE, TicketDao.getInstanse -> getInstance
+	private static final TicketService INSTANCE = new TicketService();
 	
-	private final TicketDao ticketDao = TicketDao.getInstanse();
+	private final TicketDao ticketDao = TicketDao.getInstance();
 	private TicketService() {
 		
 	}
@@ -25,6 +27,6 @@ public class TicketService {
 	}
 	
 	public static TicketService getInstance() {
-		return INSTANSE;
+		return INSTANCE;
 	}
 }

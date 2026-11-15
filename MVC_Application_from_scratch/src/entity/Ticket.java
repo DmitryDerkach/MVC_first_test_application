@@ -2,6 +2,7 @@ package entity;
 
 import java.math.BigDecimal;
 
+/* Описание (2026): сущность - одна строка таблицы ticket (билет: пассажир, рейс, место, цена). */
 public class Ticket {
 	private Long id;
 	private String passengerNum;

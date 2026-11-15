@@ -13,19 +13,29 @@ import javax.servlet.http.HttpServletResponse;
 import lombok.SneakyThrows;
 import service.ImageService;
 
+/* Описание (2026): отдаёт картинки пользователей с диска. Маппинг "/images/*" - один сервлет на все URL,
+ * которые начинаются с /images/: /images/users/demo-anna.png -> файл users/demo-anna.png в папке
+ * image.base.url. Картинки лежат вне WebContent, поэтому их не может отдать стандартный DefaultServlet. */
 @WebServlet("/images/*")
 public class ImageServlet  extends HttpServlet{
-	
-	private final ImageService imageService = ImageService.getInstace();
+
+	// fix 2026: опечатка getInstace -> getInstance
+	private final ImageService imageService = ImageService.getInstance();
 
 	@Override
 	protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-		String requestUri = req.getRequestURI();
-		String imagePath = requestUri.replace("/images", "");
-		
+		// fix 2026: было requestUri.replace("/images", ""). getRequestURI() не декодирован (пробел и кириллица
+		// в имени файла приходят как %20 и %D0%...) - такие картинки не находились; а replace убирал
+		// "/images" везде, и users/images.png превращался в users/.png. getPathInfo() - это уже
+		// декодированная часть URL после /images
+		String imagePath = req.getPathInfo() == null ? "" : req.getPathInfo();
+
 		imageService.get(imagePath)
 			.ifPresentOrElse(image -> {
-				resp.setContentType("application/octet-stream");
+				// fix 2026: application/octet-stream заставлял браузер скачивать картинку, открытую по ссылке;
+				// тип по расширению файла (image/png, image/jpeg) Tomcat знает сам
+				String mimeType = getServletContext().getMimeType(imagePath);
+				resp.setContentType(mimeType != null ? mimeType : "application/octet-stream");
 				writeImage(image, resp);
 			},() -> resp.setStatus(404));
 	}
@@ -37,6 +47,6 @@ public class ImageServlet  extends HttpServlet{
 				 outputStream.write(currentByte);
 			 }
 		}
-		
+
 	}
 }

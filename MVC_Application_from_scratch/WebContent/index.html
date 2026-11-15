@@ -1,9 +1,114 @@
 <!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<title>Insert title here</title>
-</head>
-<body>
-</body>
+<html lang="en">
+ <head>
+   <!-- 2026: in 2021 this page was empty. It is now the start page of the demo: every URL of the application,
+        grouped by lesson. Tomcat serves it for "/" (welcome-file-list in web.xml). -->
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>MVC from scratch</title>
+   <style>
+     :root { --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --get: #22c55e; --post: #f59e0b; --accent: #38bdf8; }
+     * { box-sizing: border-box; }
+     body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+     main { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; }
+     h1 { font-size: 40px; margin: 0 0 4px; }
+     h2.lesson { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
+     .lead { color: var(--muted); margin: 0 0 8px; line-height: 1.5; }
+     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+     .card { background: var(--card); border-radius: 12px; padding: 14px 16px; border: 1px solid #334155; }
+     .card h3 { font-size: 15px; margin: 0 0 6px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+     .card p { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0 0 10px; }
+     .method { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-right: 6px; color: #0f172a; }
+     .get { background: var(--get); } .post { background: var(--post); }
+     a { color: var(--accent); margin-right: 10px; }
+     button { background: var(--post); color: #0f172a; border: 0; border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+     footer { color: var(--muted); font-size: 13px; margin-top: 28px; }
+     code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--accent); }
+   </style>
+ </head>
+ <body>
+  <main>
+   <h1>MVC from scratch</h1>
+   <p class="lead">A web application without frameworks: Tomcat calls a servlet (the <b>controller</b>), the servlet asks a
+     service and a DAO for data (the <b>model</b>, from PostgreSQL), and forwards the request to a JSP (the <b>view</b>) that
+     writes the HTML. This page itself is a static file served by Tomcat's <code>DefaultServlet</code>.</p>
+
+   <h2 class="lesson">1-5 · Layers, then JSP and JSTL</h2>
+   <div class="grid">
+     <div class="card">
+       <h3><span class="method get">GET</span>/flights</h3>
+       <p><code>FlightServlet</code> → <code>FlightService</code> → <code>FlightDao</code> → SQL; the list goes to <code>flights.jsp</code> (<code>c:forEach</code>).</p>
+       <a href="/flights">JSP view</a><a href="/flights?view=servlet">HTML from the servlet</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/tickets?flightId=1</h3>
+       <p><code>TicketServlet</code>: a parameter from the URL, the tickets of one flight, <code>tickets.jsp</code> with <code>fn:toLowerCase</code>.</p>
+       <a href="/tickets?flightId=1">JSP view</a><a href="/tickets?flightId=1&amp;view=servlet">HTML from the servlet</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/content</h3>
+       <p>Expression Language: <code>${requestScope.flights.size()}</code>, <code>flights[1].id</code>; header and footer from <code>&lt;%@include%&gt;</code>.</p>
+       <a href="/content">Open /content</a>
+     </div>
+   </div>
+
+   <h2 class="lesson">2 · Cookies and the session</h2>
+   <div class="grid">
+     <div class="card">
+       <h3><span class="method get">GET</span>/cookies</h3>
+       <p>Counts browsers without the cookie <code>userId</code>: the first visit sets it (15 minutes), reloading doesn't count again.</p>
+       <a href="/cookies">Open /cookies</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/sessions</h3>
+       <p>Puts a test user into the <code>HttpSession</code> (cookie <code>JSESSIONID</code>). After that every page shows <b>Log out</b> in its header.</p>
+       <a href="/sessions">Open /sessions</a>
+     </div>
+     <div class="card">
+       <h3><span class="method post">POST</span>/logout</h3>
+       <p><code>LogoutServlet</code> (2026): <code>session.invalidate()</code> and a redirect to <code>/flights</code>.</p>
+       <form method="post" action="/logout"><button type="submit">Log out</button></form>
+     </div>
+   </div>
+
+   <h2 class="lesson">3 · Redirect, forward, include</h2>
+   <div class="grid">
+     <div class="card">
+       <h3><span class="method get">GET</span>/dispatcher</h3>
+       <p><b>redirect</b>: <code>302</code> + <code>Location: /flights</code>, the browser makes a second request (the address bar changes).</p>
+       <a href="/dispatcher">Redirect</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/dispatcher?mode=forward</h3>
+       <p><b>forward</b>: inside the server, <code>/flights</code> answers instead; the address bar keeps <code>/dispatcher</code>.</p>
+       <a href="/dispatcher?mode=forward">Forward</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/dispatcher?mode=include</h3>
+       <p><b>include</b>: the answer of <code>/flights</code> should go between two lines written by <code>DispatcherServlet</code> &mdash; but they vanish: <code>/flights</code> itself forwards to a JSP (see README).</p>
+       <a href="/dispatcher?mode=include">Include</a>
+     </div>
+   </div>
+
+   <h2 class="lesson">6-7 · Registration and file upload</h2>
+   <div class="grid">
+     <div class="card">
+       <h3><span class="method get">GET</span><span class="method post">POST</span>/registration</h3>
+       <p>A <code>multipart/form-data</code> form: DTO → validator → mapper → DAO → the image to disk. Errors are shown on the form.</p>
+       <a href="/registration">Register</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/users</h3>
+       <p>Everybody who registered (2026; registration redirects here). Avatars come from <code>ImageServlet</code>.</p>
+       <a href="/users">Open /users</a>
+     </div>
+     <div class="card">
+       <h3><span class="method get">GET</span>/images/*</h3>
+       <p>One servlet for every URL under <code>/images/</code>: the file from the picture storage outside the web application.</p>
+       <a href="/images/users/demo-anna.png">demo-anna.png</a>
+     </div>
+   </div>
+   <footer>dmdev course practice, November 2021 · cleaned up in 2026 · see README.md for what happens under the hood</footer>
+  </main>
+ </body>
 </html>

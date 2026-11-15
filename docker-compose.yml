@@ -1,0 +1,53 @@
+# 2026: the "one button" for the MVC application (./run.sh web): PostgreSQL with the flight database + Tomcat 9.
+# In 2021 the project ran on Tomcat 8.5 from Eclipse against a local PostgreSQL. Tomcat 8.5 is end-of-life; Tomcat 9 is
+# the newest line with the same javax.servlet API (Tomcat 10+ renamed it to jakarta.servlet and would not load the app).
+name: mvc-from-scratch
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flight_repository
+    # 5434: 5432 is often taken by a local PostgreSQL (and 5433 by the JDBC repository's container)
+    ports:
+      - "${DB_PORT:-5434}:5432"
+    volumes:
+      # on the first start PostgreSQL runs 01_schema.sql and 02_data.sql; ./run.sh runs them again before every run
+      - ./MVC_Application_from_scratch/db:/docker-entrypoint-initdb.d:ro
+    # every SQL statement goes to the container log, prefixed with the client's name ("PostgreSQL JDBC Driver" for
+    # the application, "psql" for the reset scripts): ./run.sh web prints what the application sent, and the
+    # "under the hood" page shows which SQL each request caused
+    command: ["postgres", "-c", "log_statement=all", "-c", "log_line_prefix=[%a] "]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "flight_repository"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  tomcat:
+    image: tomcat:9.0.123-jre17
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${TOMCAT_PORT:-8080}:8080"
+    environment:
+      # inside Docker the database is the service "db" on its own port 5432 (application.properties says localhost:5434
+      # for programs started on your machine); -D values win over the file (PropertiesUtil)
+      CATALINA_OPTS: >-
+        -Ddb.url=jdbc:postgresql://db:5432/flight_repository
+        -Dimage.base.url=/pictureStorage
+    volumes:
+      # ./mvnw package builds the application unpacked into target/mvc-app/; it is the ROOT application,
+      # so it opens at http://localhost:8080/ (context root "/" as in Eclipse - the code links to "/flights", "/tickets")
+      - ./MVC_Application_from_scratch/target/mvc-app:/usr/local/tomcat/webapps/ROOT:ro
+      # uploaded avatars are written here (a copy of pictureStorage/ made by ./mvnw package), not into the repository
+      - ./MVC_Application_from_scratch/target/pictureStorage:/pictureStorage
+    healthcheck:
+      # the static start page (served by Tomcat's DefaultServlet)
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

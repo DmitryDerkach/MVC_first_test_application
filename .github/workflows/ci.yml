@@ -1,0 +1,99 @@
+name: Build, run and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [11, 17, 21]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      # the same commands as on a developer machine (README "How to run")
+      - name: JUnit tests (DAO on PostgreSQL, the application on an embedded Tomcat)
+        run: ./run.sh test
+      - name: The application on Tomcat 9 + PostgreSQL in Docker
+        run: ./run.sh web
+      - name: Check what the application answers
+        run: |
+          set -euo pipefail
+          url=http://localhost:8080
+          curl -fsS "$url/" | grep -q "<h1>MVC from scratch</h1>"
+          test "$(curl -fsS "$url/flights" | grep -c '<a href="/tickets?flightId=')" = 9
+          curl -fsS "$url/flights" | grep -qF '<a href="/tickets?flightId=7"> MNK - MSK - SCHEDULED </a>'
+          test "$(curl -fsS "$url/tickets?flightId=1" | grep -c '<li>')" = 6
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/tickets?flightId=abc")" = 400
+          curl -fsS "$url/cookies" | grep -qE '^[0-9]+$'
+          curl -fsS -D - -o /dev/null "$url/dispatcher" | grep -qi '^location: /flights'
+          curl -fsS -D - -o /dev/null "$url/images/users/demo-anna.png" | grep -qi '^content-type: image/png'
+          curl -fsS "$url/images/users/demo-anna.png" | cmp - MVC_Application_from_scratch/pictureStorage/users/demo-anna.png
+          # registration: a Cyrillic name (from a file), an image whose name tries to leave the picture folder
+          printf '%s' 'Мария Тестова' > /tmp/name.txt
+          location="$(curl -fsS -o /dev/null -w '%{redirect_url}' -F 'name=</tmp/name.txt' -F birthday=1999-12-31 \
+            -F email=ci@example.com -F password=ci -F role=ADMIN -F gender=FEMALE \
+            -F 'image=@MVC_Application_from_scratch/pictureStorage/users/demo-anna.png;filename=../../escape.png;type=image/png' \
+            "$url/registration")"
+          echo "redirected to $location"
+          echo "$location" | grep -qE '/users\?id=[0-9]+$'
+          curl -fsS "$location" | grep -qF '<b>Мария Тестова</b>, ci@example.com'
+          docker compose exec -T tomcat sh -c 'test ! -e /escape.png && ls /pictureStorage/users | grep -q -- "-escape.png"'
+          curl -fsS -F name=X -F birthday=bad -F email=x@example.com -F password=x -F role=USER -F gender=OTHER \
+            "$url/registration" | grep -qF '<span>Gender is invalid</span>'
+          docker compose logs db | grep -qF 'insert into users'
+      - name: The console Runner (all steps, then one)
+        run: |
+          ./run.sh runner
+          ./run.sh runner flightService | grep -qF 'FlightDto(id=7, description= MNK - MSK - SCHEDULED )'
+      - name: Stop
+        if: always()
+        run: ./run.sh stop
+
+  pages:
+    name: Publish the "under the hood" page
+    needs: run
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+      # the page shows real bytes, SQL and generated code: record them from this commit's code on every deploy
+      - name: Record real requests, responses, SQL and the servlet generated from a JSP
+        run: |
+          ./run.sh web
+          python3 site/capture.py
+          ./run.sh stop
+      - name: Build the site
+        run: |
+          mkdir _site
+          cp site/index.html site/captures.js _site/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5

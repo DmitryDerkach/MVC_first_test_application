@@ -13,10 +13,13 @@ import service.FlightService;
 import util.JspHelper;
 import static java.util.stream.Collectors.*;
 
+/* Описание (2026): урок про JSP и Expression Language: список рейсов кладётся в атрибут запроса (requestScope)
+ * и, как Map id -> описание, в сессию (sessionScope), затем forward в content.jsp. JSP читает атрибуты
+ * выражениями ${requestScope.flights.size()} и ${requestScope.flights[1].id}. */
 @WebServlet("/content")
 public class ContentServlet extends HttpServlet{
 	
-	private final FlightService flightService = FlightService.getInstanse();
+	private final FlightService flightService = FlightService.getInstance();
 	
 	@Override
 	protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {

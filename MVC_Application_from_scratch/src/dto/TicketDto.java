@@ -1,5 +1,7 @@
 package dto;
 
+/* Описание (2026): билет для показа на странице /tickets: id, рейс и номер места, без данных пассажира и цены.
+ * Тот же класс, что FlightDto, но написанный вручную (без Lombok). */
 public class TicketDto {
 
 	private final Long id;

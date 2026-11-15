@@ -7,6 +7,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+/* Описание (2026): сущность - одна строка таблицы users. Весь код класса пишет Lombok: @Data - геттеры, сеттеры,
+ * equals/hashCode, toString; @Builder - User.builder()...build(); два конструктора. */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

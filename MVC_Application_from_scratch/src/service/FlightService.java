@@ -6,10 +6,13 @@ import java.util.stream.Collectors;
 import dao.FlightDao;
 import dto.FlightDto;
 
+/* Описание (2026): сервис рейсов - слой между сервлетом и DAO. Берёт сущности Flight у FlightDao и превращает их
+ * в FlightDto с готовым описанием для страницы. Сервлет не знает ни про SQL, ни про колонки таблицы. */
 public class FlightService {
 
-	private static final FlightService INSTANSE = new FlightService();
-	private final FlightDao flightDao = FlightDao.getInstanse();
+	// fix 2026: опечатки INSTANSE -> INSTANCE, getInstanse -> getInstance (здесь и у FlightDao)
+	private static final FlightService INSTANCE = new FlightService();
+	private final FlightDao flightDao = FlightDao.getInstance();
 	
 	private FlightService() {
 		
@@ -17,11 +20,11 @@ public class FlightService {
 	
 	public List<FlightDto> findAll() {
 		return flightDao.findAll().stream().map(flight -> new FlightDto(flight.getId(), String.format(" %s - %s - %s ", 
-			   flight.getDepartureAirportCode(), flight.getArrivalAirpotrCode(), flight.getStatus()))).collect(Collectors.toList());
+			   flight.getDepartureAirportCode(), flight.getArrivalAirportCode(), flight.getStatus()))).collect(Collectors.toList());
 
 	}
 
-	public static FlightService getInstanse() {
-		return INSTANSE;
+	public static FlightService getInstance() {
+		return INSTANCE;
 	}
 }

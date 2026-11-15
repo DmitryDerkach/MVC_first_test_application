@@ -5,10 +5,10 @@
 <html>
 <head>
 <meta charset="UTF-8">
-<title>Insert title here</title>
+<title>Tickets</title>
 </head>
 <body>
-	<!--Убираем наш скриплет и переписываеи его логику!-->
+	<!--Убираем наш скриплет и переписываем его логику!-->
 <%-- 	<% 
 		Long flightId = Long.valueOf(request.getParameter("flightId"));
 		List<TicketDto> tickets = TicketService.getInstance().findAllByFlightId(flightId);

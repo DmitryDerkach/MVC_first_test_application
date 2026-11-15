@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MVC under the hood</title>
+<meta name="description" content="Follow real HTTP requests through a hand-made MVC application: Tomcat, a servlet controller, a service, a DAO with real SQL, a JSP view - recorded from this repository's code.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='7' width='28' height='18' rx='3' fill='%23fff' stroke='%23D7263D' stroke-width='3' stroke-dasharray='5 3'/%3E%3Cpath d='M6 11l10 7 10-7' fill='none' stroke='%231B4DB1' stroke-width='2.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F3F5F8;
+    --sheet: #FFFFFF;
+    --ink: #14213D;
+    --ink-soft: #4A5875;
+    --rule: #D5DCE8;
+    --red: #D7263D;
+    --blue: #1B4DB1;
+    --green: #2E8B57;
+    --amber: #E0A100;
+    --violet: #6B3FA0;
+    --amber-wash: #FFF4D1;
+    --blue-wash: #E3EBFB;
+    --red-wash: #FCE4E7;
+    --green-wash: #DFF2E7;
+    --violet-wash: #EEE6F7;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    --sans: "Bricolage Grotesque", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 var(--sans); }
+  a { color: var(--blue); }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+
+  /* airmail border: the one decorative device of the page, used only around HTTP messages */
+  .airmail { position: relative; background: var(--sheet); border-radius: 6px; padding: 10px; }
+  .airmail::before { content: ""; position: absolute; inset: 0; border-radius: 6px; padding: 7px;
+    background: repeating-linear-gradient(135deg, var(--red) 0 14px, var(--sheet) 14px 22px, var(--blue) 22px 36px, var(--sheet) 36px 44px);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+  .airmail > .inner { position: relative; padding: 14px 16px; }
+  .sqlbox { background: var(--ink); color: #E6ECF7; border-radius: 6px; padding: 14px 16px; }
+
+  /* hero */
+  header.hero { padding: 48px 0 36px; }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 40px; align-items: center; }
+  h1 { font-size: clamp(34px, 5.2vw, 60px); line-height: 1.02; letter-spacing: -0.02em; font-weight: 800; margin: 0 0 18px; }
+  .hero p { font-size: 19px; color: var(--ink-soft); max-width: 34em; margin: 0 0 14px; }
+  .hero .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .btn { display: inline-block; font: 600 16px var(--sans); text-decoration: none; padding: 10px 16px; border-radius: 6px;
+    border: 2px solid var(--ink); color: var(--ink); background: transparent; cursor: pointer; }
+  .btn.primary { background: var(--ink); color: var(--sheet); }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .stamp { position: absolute; top: -14px; right: 18px; transform: rotate(4deg); background: var(--sheet); border: 2px dashed var(--red);
+    color: var(--red); font: 600 13px var(--mono); padding: 4px 10px; border-radius: 4px; }
+  .hero-stack { display: grid; gap: 14px; }
+  .mvc-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 600 13px var(--mono); }
+  .mvc-strip span { padding: 4px 8px; border-radius: 4px; }
+  .mvc-strip .arrow { padding: 0; color: var(--ink-soft); }
+
+  /* raw HTTP text */
+  .wire { font: 14px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .wire .crlf { color: #9AA6BD; font-size: 11px; margin-left: 2px; user-select: none; }
+  .wire .seg { border-radius: 3px; transition: background-color .25s, box-shadow .25s; }
+  .wire .start { font-weight: 600; }
+  .wire .hname { color: var(--blue); }
+  .wire .blank { display: inline-block; min-width: 3ch; }
+  .wire .status-2 { color: var(--green); } .wire .status-3 { color: var(--violet); } .wire .status-4 { color: var(--red); }
+  .wire .on { background: var(--amber-wash); box-shadow: 0 0 0 3px var(--amber-wash); }
+  .wire .blank.on { background: var(--amber); box-shadow: 0 0 0 3px var(--amber); }
+  .sql { font: 13.5px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 0; color: #E6ECF7; }
+  .sql .kw { color: #FFC94D; }
+  .sql .param { color: #9FD8B4; }
+  .sql.on { box-shadow: 0 0 0 3px var(--amber); border-radius: 3px; }
+  .muted { color: #9AA6BD; font-style: italic; }
+
+  section { padding: 44px 0; border-top: 1px solid var(--rule); }
+  h2 { font-size: clamp(26px, 3.4vw, 38px); line-height: 1.1; letter-spacing: -0.01em; margin: 0 0 10px; font-weight: 800; }
+  h3 { margin: 0 0 6px; }
+  .lede { color: var(--ink-soft); max-width: 50em; margin: 0 0 26px; }
+
+  /* journey */
+  .picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+  .picker button { font: 600 13.5px var(--mono); padding: 7px 11px; border-radius: 6px; border: 1.5px solid var(--rule);
+    background: var(--sheet); color: var(--ink); cursor: pointer; }
+  .picker button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--sheet); }
+  .picker .group { width: 100%; font-size: 14px; color: var(--ink-soft); margin: 6px 0 -2px; }
+
+  .journey { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 28px; align-items: start; }
+  ol.stages { list-style: none; margin: 0; padding: 0; counter-reset: stage; position: relative; }
+  ol.stages::before { content: ""; position: absolute; left: 15px; top: 10px; bottom: 10px; width: 3px; background: var(--rule); }
+  ol.stages li { position: relative; padding: 0 0 14px 46px; counter-increment: stage; }
+  ol.stages li::before { content: counter(stage); position: absolute; left: 0; top: 0; width: 33px; height: 33px; border-radius: 50%;
+    display: grid; place-items: center; font: 600 14px var(--mono); background: var(--sheet); border: 3px solid var(--rule); color: var(--ink-soft); }
+  ol.stages li button { all: unset; cursor: pointer; display: block; border-radius: 4px; }
+  ol.stages li .who { font: 600 12.5px var(--mono); }
+  ol.stages li .what { font-weight: 600; line-height: 1.3; }
+  ol.stages li.skip .what, ol.stages li.skip .who { opacity: .45; text-decoration: line-through; }
+  ol.stages li.done::before { border-color: var(--blue); color: var(--blue); }
+  ol.stages li.current::before { background: var(--red); border-color: var(--red); color: var(--sheet); }
+  ol.stages li.current .what { color: var(--red); }
+  .layer-tomcat { color: var(--blue); } .layer-controller { color: var(--green); } .layer-model { color: #9A6B00; }
+  .layer-db { color: var(--violet); } .layer-view { color: var(--red); }
+
+  .explain { background: var(--sheet); border-left: 5px solid var(--red); border-radius: 0 6px 6px 0; padding: 14px 18px; margin-bottom: 18px; min-height: 112px; }
+  .explain h3 { font-size: 19px; }
+  .explain p { margin: 0; color: var(--ink-soft); }
+  .hero code, .explain code, .lede code, td code, .card code, .msg-title code, li code, p code { font: 14px var(--mono); color: var(--ink); background: var(--blue-wash); padding: 1px 5px; border-radius: 3px; }
+  .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
+  .controls .hint { font-size: 14px; color: var(--ink-soft); }
+  .messages { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+  .messages .full { grid-column: 1 / -1; }
+  .msg-title { font: 600 14px var(--mono); margin: 0 0 8px; color: var(--ink-soft); }
+  .msg-title b { color: var(--ink); }
+  .scroll { max-height: 380px; overflow: auto; }
+
+  /* cards */
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .card { background: var(--sheet); border-radius: 6px; padding: 16px 18px; border-top: 6px solid var(--blue); }
+  .card.green { border-top-color: var(--green); } .card.red { border-top-color: var(--red); } .card.violet { border-top-color: var(--violet); }
+  .card p { margin: 0 0 8px; color: var(--ink-soft); font-size: 16px; }
+  .card .wire { font-size: 12.5px; background: var(--paper); padding: 8px 10px; border-radius: 4px; }
+
+  .code { font: 13px/1.55 var(--mono); background: var(--ink); color: #E6ECF7; border-radius: 6px; padding: 14px 16px; overflow: auto; margin: 0; white-space: pre; max-height: 520px; }
+  .code .c { color: #8FA3C7; } .code .s { color: #9FD8B4; } .code .k { color: #FFC94D; } .code .gap { color: #6C7FA3; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  /* grid items may shrink below their content (long code lines scroll inside .code instead of widening the page) */
+  .two > *, .hero-grid > *, .hero-stack > *, .journey > *, .messages > *, .cards > * { min-width: 0; }
+  p code, li code, td code, footer a { overflow-wrap: anywhere; }
+
+  /* comparison table */
+  table { width: 100%; border-collapse: collapse; background: var(--sheet); border-radius: 6px; overflow: hidden; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-size: 15px; background: var(--blue-wash); }
+  td:first-child { font-weight: 600; width: 18%; }
+
+  footer { padding: 30px 0 48px; color: var(--ink-soft); font-size: 15px; border-top: 1px solid var(--rule); }
+
+  @media (max-width: 960px) {
+    .hero-grid, .journey, .messages, .two, .cards { grid-template-columns: minmax(0, 1fr); }
+    ol.stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
+    ol.stages::before { display: none; }
+  }
+  @media (max-width: 700px) {
+    table, tbody, tr, td { display: block; width: 100%; }
+    thead { display: none; }
+    tr { border-bottom: 2px solid var(--rule); padding: 6px 0; }
+    td { border: 0; padding: 4px 14px; }
+    td:first-child { width: 100%; font-size: 18px; }
+    td:nth-child(2)::before { content: "This repository: "; font-weight: 600; color: var(--blue); }
+    td:nth-child(3)::before { content: "Spring MVC: "; font-weight: 600; color: var(--green); }
+    td code { word-break: break-word; }
+  }
+  @media (prefers-reduced-motion: reduce) { .wire .seg { transition: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <h1>Model, View, Controller &mdash; by hand</h1>
+      <p>No framework: Tomcat calls a servlet, the servlet asks a service, the service asks a DAO, the DAO sends SQL to PostgreSQL,
+        and a JSP turns the result into HTML. This is what Spring MVC does for you &mdash; here every step is code you can read.</p>
+      <p>Every request, response and SQL statement on this page is real: <span id="provenance">recorded from this repository's code</span>.</p>
+      <div class="links">
+        <a class="btn primary" href="#journey">Follow a request</a>
+        <a class="btn" href="https://github.com/DmitryDerkach/MVC_first_test_application">Source code</a>
+        <a class="btn" href="https://codespaces.new/DmitryDerkach/MVC_first_test_application?quickstart=1">Run it in Codespaces</a>
+      </div>
+    </div>
+    <div class="hero-stack">
+      <div class="mvc-strip" aria-label="The layers a request goes through">
+        <span style="background:var(--blue-wash)">Tomcat</span><span class="arrow">&rarr;</span>
+        <span style="background:var(--green-wash)">Servlet = C</span><span class="arrow">&rarr;</span>
+        <span style="background:var(--amber-wash)">Service + DAO = M</span><span class="arrow">&rarr;</span>
+        <span style="background:var(--violet-wash)">SQL</span><span class="arrow">&rarr;</span>
+        <span style="background:var(--red-wash)">JSP = V</span>
+      </div>
+      <div class="airmail" aria-label="A real HTTP request">
+        <span class="stamp">GET /tickets</span>
+        <div class="inner"><pre class="wire" id="hero-wire"></pre></div>
+      </div>
+      <div class="sqlbox" aria-label="The SQL this request caused"><pre class="sql" id="hero-sql"></pre></div>
+    </div>
+  </div>
+</header>
+
+<section id="journey">
+  <div class="wrap">
+    <h2>The journey, layer by layer</h2>
+    <p class="lede">Pick a request, then step through it. Each stage is a class of this repository (or of Tomcat); the highlighted bytes and
+      SQL are what that stage reads or produces. Crossed-out stages are not reached for this request.</p>
+    <div class="picker" id="picker" role="group" aria-label="Choose a recorded request"></div>
+    <div class="journey">
+      <ol class="stages" id="stages"></ol>
+      <div>
+        <div class="explain" aria-live="polite"><h3 id="stage-title"></h3><p id="stage-text"></p></div>
+        <div class="controls">
+          <button class="btn" id="prev" type="button">Previous stage</button>
+          <button class="btn primary" id="next" type="button">Next stage</button>
+          <span class="hint" id="handler"></span>
+        </div>
+        <div class="messages">
+          <div>
+            <p class="msg-title"><b>Request</b> sent by the browser</p>
+            <div class="airmail"><div class="inner scroll"><pre class="wire" id="req"></pre></div></div>
+          </div>
+          <div>
+            <p class="msg-title"><b>Response</b> written back</p>
+            <div class="airmail"><div class="inner scroll"><pre class="wire" id="resp"></pre></div></div>
+          </div>
+          <div class="full">
+            <p class="msg-title"><b>SQL</b> that PostgreSQL received while this request was handled (<code>log_statement=all</code>)</p>
+            <div class="sqlbox"><pre class="sql" id="sql"></pre></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>A JSP is a servlet</h2>
+    <p class="lede">The browser never gets <code>flights.jsp</code>. On the first request Tomcat's JSP engine (Jasper) turns it into a Java class,
+      compiles it and runs it like any servlet. Below is the real code it generated (from Tomcat's <code>work/</code> folder): the HTML becomes
+      <code>out.write("...")</code>, <code>${flight.id}</code> becomes an expression evaluation, and <code>&lt;c:forEach&gt;</code> becomes
+      a call of the JSTL tag class.</p>
+    <div class="two">
+      <div>
+        <p class="msg-title"><b>WEB-INF/jsp/flights.jsp</b> (what was written in 2021)</p>
+        <pre class="code" id="jsp-src"></pre>
+      </div>
+      <div>
+        <p class="msg-title"><b>flights_jsp.java</b> (what Tomcat runs) &mdash; <span id="jsp-lines"></span></p>
+        <pre class="code" id="jsp-java"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>HTTP forgets, the server remembers</h2>
+    <p class="lede">Every HTTP request stands alone. To recognise a browser the server gives it a <b>cookie</b> &mdash; a name and value that the
+      browser sends back with every following request. A <b>session</b> is the same trick with the data kept on the server: the cookie
+      <code>JSESSIONID</code> is only the key.</p>
+    <div class="cards">
+      <div class="card"><h3>Cookie (<code>/cookies</code>)</h3><p>The first answer sets the cookie; the browser stores it for 15 minutes.</p><pre class="wire" id="c1"></pre></div>
+      <div class="card green"><h3>Back with the cookie</h3><p>The browser sends it; the servlet sees it and does not count this browser again.</p><pre class="wire" id="c2"></pre></div>
+      <div class="card violet"><h3>Session (<code>/sessions</code>)</h3><p><code>req.getSession()</code> creates a session; Tomcat sends its id as a cookie.</p><pre class="wire" id="c3"></pre></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Redirect, forward, include</h2>
+    <p class="lede">Three ways for a servlet to hand a request on (<code>DispatcherServlet</code>). Only a redirect is visible to the browser.</p>
+    <div class="cards">
+      <div class="card red"><h3>redirect</h3><p><code>resp.sendRedirect("/flights")</code>: an answer with status 302 and an address. The browser makes a
+        <b>second request</b>; the address bar changes. Used after a POST (registration), so that reloading the page doesn't send the form again.</p>
+        <pre class="wire" id="d1"></pre></div>
+      <div class="card green"><h3>forward</h3><p><code>getRequestDispatcher("/flights").forward(req, resp)</code>: inside the server, the same request
+        and response go to another servlet or JSP. One answer, the address stays <code>/dispatcher</code>. Every controller of this project
+        forwards to its JSP this way.</p><pre class="wire" id="d2"></pre></div>
+      <div class="card violet"><h3>include</h3><p><code>include(req, resp)</code> inserts another resource's output into ours &mdash; the way
+        <code>&lt;jsp:include&gt;</code> works. Here the two lines around it <b>vanish</b>: <code>/flights</code> itself forwards to a JSP, and a
+        forward clears the buffer and closes the response. Include is for fragments, not for pages that forward.</p>
+        <pre class="wire" id="d3"></pre></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>A form with a file: registration</h2>
+    <p class="lede">The form is sent as <code>multipart/form-data</code>: every field is a separate part, the picture is one of them, as raw bytes.
+      <code>@MultipartConfig</code> tells Tomcat to split such requests into <code>Part</code> objects.</p>
+    <div class="cards">
+      <div class="card"><h3>1. Controller</h3><p><code>RegistrationServlet.doPost</code>: <code>setCharacterEncoding("UTF-8")</code>, the fields and
+        <code>req.getPart("image")</code> go into <code>CreateUserDto</code> &mdash; all strings, as typed.</p></div>
+      <div class="card green"><h3>2. Validator &rarr; Mapper</h3><p><code>CreateUserValidator</code> collects <b>all</b> mistakes; if there are any, the form
+        is shown again with them (status 200). <code>CreateUserMapper</code> turns strings into <code>LocalDate</code>, <code>Role</code>,
+        <code>Gender</code> and a safe file name.</p></div>
+      <div class="card violet"><h3>3. DAO &rarr; disk &rarr; redirect</h3><p><code>UserDao.save</code> inserts the row and reads the generated id;
+        then <code>ImageService</code> writes the picture into the storage. The answer is a redirect to <code>/users?id=&hellip;</code>
+        (POST&ndash;redirect&ndash;GET).</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>This is Spring MVC, written by hand</h2>
+    <p class="lede">Every piece of this project has a Spring counterpart. Spring does not replace them &mdash; it writes the repetitive parts for you.</p>
+    <table>
+      <thead><tr><th></th><th>This repository (2021)</th><th>Spring MVC / Spring Boot</th></tr></thead>
+      <tbody>
+        <tr><td>Front door</td><td>One servlet per URL: <code>@WebServlet("/flights")</code>, Tomcat finds them</td><td>One <code>DispatcherServlet</code> for all URLs; it calls your methods</td></tr>
+        <tr><td>Controller</td><td><code>FlightServlet extends HttpServlet</code>, <code>doGet(req, resp)</code></td><td><code>@Controller</code> class, <code>@GetMapping("/flights")</code> method</td></tr>
+        <tr><td>Request data</td><td><code>Long.valueOf(req.getParameter("flightId"))</code>, a 400 by hand</td><td><code>@RequestParam Long flightId</code>, conversion and 400 by Spring</td></tr>
+        <tr><td>Model for the view</td><td><code>req.setAttribute("flights", ...)</code></td><td><code>model.addAttribute("flights", ...)</code></td></tr>
+        <tr><td>Choosing the view</td><td><code>getRequestDispatcher(JspHelper.getPath("flights")).forward(...)</code></td><td><code>return "flights";</code> &mdash; a <code>ViewResolver</code> adds <code>/WEB-INF/jsp/</code> and <code>.jsp</code></td></tr>
+        <tr><td>Services, DAO</td><td>Singletons: <code>getInstance()</code>, fields like <code>FlightDao.getInstance()</code></td><td><code>@Service</code>, <code>@Repository</code> beans, injected by the container</td></tr>
+        <tr><td>SQL</td><td><code>PreparedStatement</code>, <code>ResultSet</code> &rarr; entity by hand</td><td><code>JdbcTemplate</code> + <code>RowMapper</code>, or Spring Data JPA</td></tr>
+        <tr><td>Validation</td><td><code>CreateUserValidator</code> &rarr; <code>ValidationResult</code></td><td><code>@Valid</code> + <code>BindingResult</code></td></tr>
+        <tr><td>Upload</td><td><code>@MultipartConfig</code>, <code>Part</code></td><td><code>MultipartFile</code></td></tr>
+        <tr><td>Session</td><td><code>req.getSession().setAttribute("user", ...)</code></td><td>The same <code>HttpSession</code>; Spring Security keeps the logged-in user there</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p id="footer-provenance"></p>
+    <p>dmdev course practice, November 2021, cleaned up in 2026. Source, tests and the one-command run: <a href="https://github.com/DmitryDerkach/MVC_first_test_application">github.com/DmitryDerkach/MVC_first_test_application</a>.</p>
+  </div>
+</footer>
+
+<script src="captures.js"></script>
+<script>
+(() => {
+  const data = window.CAPTURES;
+  const $ = (id) => document.getElementById(id);
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+  // ---- stages: one per layer; "req"/"resp" name the parts of the HTTP message a stage touches, "sql" lights the SQL ----
+  const LAYERS = {
+    connector: { who: "Tomcat connector", layer: "tomcat", what: "Accept the connection, parse the bytes", req: ["start", "header", "blank"] },
+    mapper:    { who: "Tomcat mapper", layer: "tomcat", what: "Find the servlet for the URL", req: ["start"] },
+    controller:{ who: "Servlet = controller", layer: "controller", what: "Read the request, call the model", req: ["start", "body"] },
+    service:   { who: "Service", layer: "model", what: "Business logic, DTOs" },
+    dao:       { who: "DAO + JDBC", layer: "db", what: "SQL to PostgreSQL", sql: true },
+    forward:   { who: "RequestDispatcher", layer: "controller", what: "Hand the request to the view" },
+    view:      { who: "JSP = view", layer: "view", what: "Write the HTML", resp: ["body"] },
+    response:  { who: "Tomcat", layer: "tomcat", what: "Status line and headers", resp: ["start", "header", "blank"] },
+  };
+  const ORDER = ["connector", "mapper", "controller", "service", "dao", "forward", "view", "response"];
+
+  // per request: an explanation for each stage; null = not reached
+  const NOTES = {
+    "flights": {
+      mapper: "<code>@WebServlet(\"/flights\")</code> on <code>FlightServlet</code>. Tomcat scanned the classes for this annotation at startup.",
+      controller: "<code>doGet</code>: no parameters to read. It calls <code>flightService.findAll()</code>.",
+      service: "<code>FlightService.findAll()</code> asks the DAO for <code>Flight</code> entities and turns each into a <code>FlightDto</code> with a ready text: <code>\" MNK - LDN - ARRIVED \"</code>.",
+      dao: "<code>FlightDao.findAll()</code>: a new connection from <code>ConnectionManager</code>, one <code>PreparedStatement</code>, a row of <code>ResultSet</code> &rarr; a <code>Flight</code>. The status string becomes the enum with <code>FlightStatus.valueOf</code> &mdash; the 2021 enum said <code>SHEDULED</code>, and this request failed with 500.",
+      forward: "<code>req.setAttribute(\"flights\", list)</code>, then <code>forward</code> to <code>/WEB-INF/jsp/flights.jsp</code>. The browser can't open that path itself: <code>WEB-INF</code> is closed to it.",
+      view: "<code>&lt;c:forEach items=\"${requestScope.flights}\"&gt;</code> writes one <code>&lt;li&gt;</code> per DTO; <code>${flight.description}</code> calls <code>getDescription()</code>. <code>header.jsp</code> is included at the top (empty: no user in the session).",
+      response: "Tomcat adds <code>Content-Type: text/html;charset=UTF-8</code> (from the JSP's page directive), <code>Set-Cookie: JSESSIONID</code> &mdash; a JSP creates a session by default &mdash; and the length.",
+    },
+    "tickets": {
+      mapper: "<code>@WebServlet(\"/tickets\")</code>. The query string <code>?flightId=1</code> is not part of the mapping.",
+      controller: "<code>Long.valueOf(req.getParameter(\"flightId\"))</code> &mdash; Tomcat has already split the query string into parameters.",
+      service: "<code>TicketService.findAllByFlightId(1)</code>: <code>Ticket</code> entities &rarr; <code>TicketDto</code> (id, flight, seat), without the passenger and the price.",
+      dao: "<code>where flight_id = ?</code>: the value goes separately as a parameter (see <code>$1</code>), so it can't change the SQL &mdash; no SQL injection.",
+      forward: "The list goes into the attribute <code>tickets</code>; forward to <code>tickets.jsp</code>.",
+      view: "<code>&lt;c:if test=\"${not empty requestScope.tickets}\"&gt;</code> and <code>${fn:toLowerCase(ticket.seatNum)}</code>: <code>A1</code> is shown as <code>a1</code>.",
+      response: "The same headers as for every JSP page.",
+    },
+    "flights-servlet": {
+      mapper: "<code>FlightServlet</code> again.",
+      controller: "<code>?view=servlet</code>: the first version of the lesson, kept in 2021 as a comment and runnable again since 2026.",
+      service: "The same <code>flightService.findAll()</code>.",
+      dao: "The same SQL as for the JSP page.",
+      forward: null,
+      view: "No JSP: the servlet writes HTML strings itself with <code>printWriter.write(\"&lt;li&gt;...\")</code>. That is why the JSP lesson moved it out: HTML inside Java code is hard to read and change.",
+      response: "<code>Content-Type</code> was set by the servlet: <code>resp.setContentType(\"text/html\")</code> + UTF-8. No <code>&lt;html&gt;</code> at all &mdash; just what the servlet wrote.",
+    },
+    "content": {
+      mapper: "<code>@WebServlet(\"/content\")</code>.",
+      controller: "Puts the list into the request (<code>requestScope</code>) and a <code>Map</code> id &rarr; description into the <b>session</b> (<code>sessionScope</code>).",
+      service: "<code>FlightService.findAll()</code>.",
+      dao: "One query, as for <code>/flights</code>.",
+      forward: "Forward to <code>content.jsp</code>.",
+      view: "Expression Language: <code>${requestScope.flights.size()}</code> is a method call, <code>${requestScope.flights[1].id}</code> &mdash; an index and a getter. <code>&lt;%@include file=\"header.jsp\"%&gt;</code> pastes the file into the JSP before compiling.",
+      response: "The usual JSP headers.",
+    },
+    "tickets-bad": {
+      mapper: "<code>TicketServlet</code>.",
+      controller: "<code>Long.valueOf(\"abc\")</code> throws <code>NumberFormatException</code>. In 2021 that was a 500 with a stack trace; now the servlet answers <code>resp.sendError(400, ...)</code>.",
+      service: null, dao: null, forward: null,
+      view: "Tomcat's own error page.",
+      response: "<b>400 Bad Request</b>: the client sent a wrong value. 500 would mean the server is broken.",
+    },
+    "cookies-new": {
+      mapper: "<code>@WebServlet(\"/cookies\")</code>.",
+      controller: "<code>req.getCookies()</code> is null: no <code>Cookie</code> header. So the servlet creates <code>new Cookie(\"userId\", \"1\")</code> with <code>setMaxAge(15 * 60)</code>, adds it to the response and increments an <code>AtomicInteger</code> (one servlet object serves all threads).",
+      service: null, dao: null, forward: null,
+      view: "The counter as text. In 2021 <code>writer.write(int)</code> wrote the <b>character</b> with that code (U+0001), not the number.",
+      response: "<code>Set-Cookie: userId=1; Max-Age=900; Expires=...</code> &mdash; the browser stores it.",
+    },
+    "cookies-back": {
+      mapper: "<code>CookieServlet</code>.",
+      controller: "The request has <code>Cookie: userId=1</code>: the stream finds it, nothing is counted, no new cookie.",
+      service: null, dao: null, forward: null,
+      view: "The same number as before.",
+      response: "No <code>Set-Cookie</code> this time.",
+    },
+    "sessions": {
+      mapper: "<code>@WebServlet(\"/sessions\")</code>.",
+      controller: "<code>req.getSession()</code>: there is no <code>JSESSIONID</code> in the request, so Tomcat creates a session. The servlet puts a <code>UserDto</code> into it with <code>setAttribute(\"user\", ...)</code>.",
+      service: null, dao: null, forward: null,
+      view: "Plain text (2026): the session id, whether it's new, and the user.",
+      response: "<code>Set-Cookie: JSESSIONID=...; Path=/; HttpOnly</code> &mdash; <code>HttpOnly</code>: JavaScript on the page can't read it.",
+    },
+    "flights-session": {
+      mapper: "<code>FlightServlet</code>.",
+      controller: "The same as <code>/flights</code>. Tomcat found the session by the cookie <code>JSESSIONID</code> before calling the servlet.",
+      service: "<code>FlightService.findAll()</code>.",
+      dao: "The same query.",
+      forward: "Forward to <code>flights.jsp</code>.",
+      view: "Now <code>header.jsp</code> has something to show: <code>&lt;c:if test=\"${not empty sessionScope.user}\"&gt;</code> is true, so the <b>Log out</b> form appears.",
+      response: "No <code>Set-Cookie</code>: the session already exists.",
+    },
+    "logout": {
+      mapper: "<code>@WebServlet(\"/logout\")</code> &mdash; added in 2026; in 2021 the button led to a 404.",
+      controller: "<code>req.getSession(false)</code> (don't create one) and <code>session.invalidate()</code>: Tomcat forgets the session with all its attributes.",
+      service: null, dao: null, forward: null, view: null,
+      response: "<code>302</code> with <code>Location: /flights</code>: the browser opens the list again, without the button.",
+    },
+    "redirect": {
+      mapper: "<code>@WebServlet(\"/dispatcher\")</code>.",
+      controller: "No <code>mode</code> parameter: the variant that was active in 2021, <code>resp.sendRedirect(\"/flights\")</code>.",
+      service: null, dao: null, forward: null, view: null,
+      response: "<b>302</b> and <code>Location: /flights</code>, an empty body. The browser makes a second request by itself.",
+    },
+    "forward": {
+      mapper: "<code>DispatcherServlet</code>.",
+      controller: "<code>?mode=forward</code>: <code>req.getRequestDispatcher(\"/flights\").forward(req, resp)</code>.",
+      service: "Inside the same request <code>FlightServlet</code> runs, and calls <code>FlightService</code>.",
+      dao: "The flights query &mdash; caused by a request to <code>/dispatcher</code>.",
+      forward: "Two forwards in a row: <code>/dispatcher</code> &rarr; <code>/flights</code> &rarr; <code>flights.jsp</code>.",
+      view: "The flights page.",
+      response: "One answer, 200. The browser doesn't know that three components worked on it.",
+    },
+    "include": {
+      mapper: "<code>DispatcherServlet</code>.",
+      controller: "<code>?mode=include</code>: writes <code>&lt;p&gt;before include&lt;/p&gt;</code>, includes <code>/flights</code>, writes <code>&lt;p&gt;after include&lt;/p&gt;</code>.",
+      service: "<code>FlightServlet</code> runs inside the include.",
+      dao: "The flights query.",
+      forward: "<code>FlightServlet</code> <b>forwards</b> to its JSP even though it was included. A forward first clears the response buffer &mdash; our \"before\" line is gone &mdash; and after the JSP the response is closed, so \"after\" is lost too.",
+      view: "Only the flights page is left. Look for the two lines in the response: they are not there.",
+      response: "200. Lesson: include fragments (like <code>header.jsp</code>), not whole pages that forward.",
+    },
+    "register-form": {
+      mapper: "<code>@WebServlet(\"/registration\")</code>.",
+      controller: "<code>doGet</code>: <code>Role.values()</code> and <code>Gender.values()</code> go into request attributes &mdash; the form is built from the enums.",
+      service: null, dao: null,
+      forward: "Forward to <code>registration.jsp</code>.",
+      view: "<code>&lt;c:forEach&gt;</code> writes an <code>&lt;option&gt;</code> per role and a radio button per gender. The form has <code>enctype=\"multipart/form-data\"</code> &mdash; needed for the file.",
+      response: "The form.",
+    },
+    "register": {
+      mapper: "<code>RegistrationServlet</code>, <code>@MultipartConfig</code>: Tomcat splits the body into parts.",
+      controller: "<code>req.setCharacterEncoding(\"UTF-8\")</code> first (without it the Cyrillic name was saved as <code>ÐÐ°ÑÐ¸Ñ...</code>), then <code>getParameter</code> for the text parts and <code>getPart(\"image\")</code> for the file &rarr; <code>CreateUserDto</code>.",
+      service: "<code>UserService.create</code>: <code>CreateUserValidator</code> finds no mistakes, the email is free, <code>CreateUserMapper</code> builds a <code>User</code> with the picture path <code>users/&lt;random&gt;-my-avatar.png</code>.",
+      dao: "First a check that the email is free, then the <code>insert</code> &mdash; and PostgreSQL returns the new <code>id</code> (<code>RETURN_GENERATED_KEYS</code>). Only after the row is saved does <code>ImageService</code> write the picture to disk.",
+      forward: null, view: null,
+      response: "<b>302</b> to <code>/users?id=...</code>: POST-redirect-GET. Reloading the next page repeats only the GET, not the registration.",
+    },
+    "register-error": {
+      mapper: "<code>RegistrationServlet</code>.",
+      controller: "The same reading of the parts. No file this time.",
+      service: "<code>CreateUserValidator</code> collects <b>both</b> mistakes: the date is not <code>yyyy-MM-dd</code>, <code>OTHER</code> is not a <code>Gender</code> (in 2021 this was a 500 from <code>Gender.valueOf</code>). <code>UserService</code> throws <code>ValidationException</code>.",
+      dao: null,
+      forward: "The servlet catches it, puts the errors into the attribute <code>errors</code> and calls <code>doGet</code> &mdash; the form again.",
+      view: "<code>&lt;c:forEach var=\"error\" items=\"${requestScope.errors}\"&gt;</code> in red.",
+      response: "<b>200</b> with the form: nothing was saved, so no redirect.",
+    },
+    "users": {
+      mapper: "<code>@WebServlet(\"/users\")</code> (2026: the 2021 registration redirected to <code>/login</code>, a 404).",
+      controller: "<code>userService.findAll()</code>.",
+      service: "<code>User</code> &rarr; <code>ReadUserDto</code>: no password goes to the view.",
+      dao: "<code>select * from users order by id</code>.",
+      forward: "Forward to <code>users.jsp</code>; <code>${param.id}</code> reads the query parameter directly.",
+      view: "Names and emails were typed by users, so they go through <code>&lt;c:out&gt;</code>, which escapes <code>&lt; &gt; &amp; \" '</code>. Plain <code>${...}</code> in a JSP does not escape.",
+      response: "The page; the browser then requests every avatar from <code>/images/...</code>.",
+    },
+    "image": {
+      mapper: "<code>@WebServlet(\"/images/*\")</code>: one servlet for every URL under <code>/images/</code>.",
+      controller: "<code>req.getPathInfo()</code> is the decoded rest of the URL: <code>/users/...png</code>. (2021: <code>getRequestURI().replace(\"/images\", \"\")</code> &mdash; not decoded, and it removed <code>/images</code> from file names too.)",
+      service: "<code>ImageService.get</code> resolves the path inside the picture storage and refuses anything that leaves it.",
+      dao: null, forward: null,
+      view: "The bytes of the file are copied to <code>resp.getOutputStream()</code> &mdash; binary, not text.",
+      response: "<code>Content-Type: image/png</code> from the file extension (2021: <code>application/octet-stream</code>, so a browser downloaded the picture instead of showing it).",
+    },
+    "missing": {
+      mapper: "No servlet for <code>/login</code>, no file: Tomcat answers itself.",
+      controller: null, service: null, dao: null, forward: null, view: null,
+      response: "<b>404</b>. The login page is part of the course's final project, not of this one.",
+    },
+  };
+  const CONNECTOR = "Tomcat reads the start line, the headers up to the empty line and the body, and builds an <code>HttpServletRequest</code> and an empty <code>HttpServletResponse</code>.";
+
+  // ---- rendering an HTTP message with visible CRLFs and named parts ----
+  const CRLF = '<span class="crlf" aria-hidden="true">␍␊</span>';
+  function render(text, isResponse) {
+    const split = text.indexOf("\r\n\r\n");
+    const head = split >= 0 ? text.slice(0, split) : text;
+    const body = split >= 0 ? text.slice(split + 4) : "";
+    const lines = head.split("\r\n");
+    let html = "";
+    const first = lines.shift();
+    let cls = "seg start";
+    if (isResponse) { const code = (first.split(" ")[1] || ""); cls += " status-" + code.charAt(0); }
+    html += `<span class="${cls}" data-part="start">${esc(first)}</span>${CRLF}\n`;
+    for (const line of lines) {
+      const i = line.indexOf(":");
+      html += `<span class="seg" data-part="header"><span class="hname">${esc(line.slice(0, i + 1))}</span>${esc(line.slice(i + 1))}</span>${CRLF}\n`;
+    }
+    html += `<span class="seg blank" data-part="blank" title="the empty line: headers end here">${CRLF}</span>\n`;
+    if (body) html += `<span class="seg" data-part="body">${esc(body).replace(/\r\n/g, CRLF + "\n")}</span>`;
+    return html;
+  }
+  const SQL_KW = /\b(select|from|where|order by|insert into|values|update|set|delete)\b/gi;
+  function renderSql(lines) {
+    if (!lines.length) return '<span class="muted">(no SQL: this request does not reach the database)</span>';
+    return lines.map(l => l.startsWith("  -- parameters")
+      ? `<span class="param">${esc(l)}</span>`
+      : esc(l).replace(SQL_KW, m => `<span class="kw">${m}</span>`)).join("\n");
+  }
+
+  // ---- state ----
+  let scenario = data.scenarios.find(s => s.id === "tickets") || data.scenarios[0];
+  let stage = 0;
+
+  function stagesFor(s) {
+    const notes = NOTES[s.id] || {};
+    return ORDER.map(key => {
+      const base = LAYERS[key];
+      const text = key === "connector" ? CONNECTOR : notes[key];
+      return { ...base, key, skip: text === null || text === undefined, text: text || "Not reached for this request." };
+    });
+  }
+
+  function highlight(el, parts) {
+    el.querySelectorAll(".seg").forEach(seg => seg.classList.toggle("on", (parts || []).includes(seg.dataset.part)));
+    const firstOn = el.querySelector(".seg.on");
+    if (firstOn) {
+      const box = el.closest(".scroll");
+      box.scrollTop = Math.max(0, firstOn.offsetTop - box.offsetTop - 12);
+    }
+  }
+
+  function show() {
+    const list = stagesFor(scenario);
+    const st = list[stage];
+    $("stages").innerHTML = list.map((x, i) =>
+      `<li class="${x.skip ? "skip " : ""}${i < stage ? "done" : i === stage ? "current" : ""}"><button type="button" data-stage="${i}" aria-current="${i === stage ? "step" : "false"}">` +
+      `<div class="who layer-${x.layer}">${esc(x.who)}</div><div class="what">${esc(x.what)}</div></button></li>`).join("");
+    $("stage-title").textContent = `${stage + 1}. ${st.who}: ${st.what}`;
+    $("stage-text").innerHTML = st.text;
+    $("handler").textContent = `Handled by: ${scenario.handler}`;
+    highlight($("req"), st.skip ? [] : st.req);
+    highlight($("resp"), st.skip ? [] : st.resp);
+    $("sql").classList.toggle("on", !!st.sql && !st.skip);
+    $("prev").disabled = stage === 0;
+    $("next").disabled = stage === list.length - 1;
+  }
+
+  function choose(s) {
+    scenario = s; stage = 0;
+    $("req").innerHTML = render(s.request, false);
+    $("resp").innerHTML = render(s.response, true);
+    $("sql").innerHTML = renderSql(s.sql);
+    document.querySelectorAll("#picker button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.id === s.id)));
+    show();
+  }
+
+  const GROUPS = { layers: "Layers, JSP and JSTL (lessons 1, 4, 5)", state: "Cookies and the session (lesson 2)",
+                   dispatch: "Redirect, forward, include (lesson 3)", register: "Registration and pictures (lessons 6, 7)" };
+  const label = (s) => {
+    const line = s.request.split("\r\n")[0].split(" ");
+    const extra = { "cookies-back": " (again)", "flights-session": " (session)", "register-error": " (mistakes)", "register-form": " (form)" }[s.id] || "";
+    return `${line[0]} ${line[1].length > 34 ? line[1].slice(0, 32) + "…" : line[1]}${extra}`;
+  };
+  $("picker").innerHTML = Object.entries(GROUPS).map(([g, title]) =>
+    `<span class="group">${esc(title)}</span>` + data.scenarios.filter(s => s.group === g)
+      .map(s => `<button type="button" data-id="${s.id}" title="${esc(s.title)}">${esc(label(s))}</button>`).join("")).join("");
+  $("picker").addEventListener("click", e => {
+    const b = e.target.closest("button[data-id]");
+    if (b) choose(data.scenarios.find(s => s.id === b.dataset.id));
+  });
+  $("stages").addEventListener("click", e => {
+    const b = e.target.closest("button[data-stage]");
+    if (b) { stage = Number(b.dataset.stage); show(); }
+  });
+  $("prev").addEventListener("click", () => { if (stage > 0) { stage--; show(); } });
+  $("next").addEventListener("click", () => { if (stage < ORDER.length - 1) { stage++; show(); } });
+
+  const byId = (id) => data.scenarios.find(s => s.id === id);
+  // everything after the first empty line (an HTML body may itself start with empty lines)
+  const bodyOf = (s) => s.response.slice(s.response.indexOf("\r\n\r\n") + 4);
+  const headOf = (s, keep) => s.response.split("\r\n\r\n")[0].split("\r\n").filter((l, i) => i === 0 || keep.test(l)).join("\r\n");
+  const reqLine = (s, keep) => s.request.split("\r\n\r\n")[0].split("\r\n").filter((l, i) => i === 0 || keep.test(l)).join("\r\n");
+
+  // hero: the tickets request, its SQL, the status line
+  const hero = byId("tickets");
+  if (hero) {
+    $("hero-wire").innerHTML = render(hero.request, false);
+    $("hero-sql").innerHTML = renderSql(hero.sql) + "\n\n" + esc(hero.response.split("\r\n")[0]);
+  }
+
+  // cookies and the session
+  const fill = (id, text) => { $(id).textContent = text; };
+  if (byId("cookies-new")) fill("c1", reqLine(byId("cookies-new"), /^$/) + "\n\n" + headOf(byId("cookies-new"), /^Set-Cookie/i) + "\n\n" + bodyOf(byId("cookies-new")));
+  if (byId("cookies-back")) fill("c2", reqLine(byId("cookies-back"), /^Cookie/i) + "\n\n" + headOf(byId("cookies-back"), /^Set-Cookie/i) + "\n\n" + bodyOf(byId("cookies-back")));
+  if (byId("sessions")) fill("c3", headOf(byId("sessions"), /^Set-Cookie/i) + "\n\n" + bodyOf(byId("sessions")));
+  if (byId("redirect")) fill("d1", headOf(byId("redirect"), /^Location/i));
+  if (byId("forward")) fill("d2", headOf(byId("forward"), /^Content-Type/i) + "\n\n" + bodyOf(byId("forward")).trim().slice(0, 140) + " …");
+  if (byId("include")) {
+    const body = bodyOf(byId("include"));
+    fill("d3", "contains \"before include\": " + body.includes("before include") + "\ncontains \"after include\":  " + body.includes("after include") + "\n\n" + body.trim().slice(0, 120) + " …");
+  }
+
+  // a JSP is a servlet: the JSP source as written, and the essential lines of the generated class
+  const JSP = [
+    '<%@page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>',
+    '<%@taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>',
+    '<html> ... <body>',
+    '\t<%@include file="header.jsp" %>',
+    '\t<h1>Список перелетов:</h1>',
+    '\t\t<ul>',
+    '\t\t\t<c:forEach var="flight" items="${requestScope.flights}">',
+    '\t\t\t\t<li>',
+    '\t\t\t\t\t<a href="/tickets?flightId=${flight.id}">${flight.description}</a>',
+    '\t\t\t\t</li>',
+    '\t\t\t</c:forEach>',
+    '\t\t</ul>',
+    '</body></html>'];
+  $("jsp-src").textContent = JSP.join("\n");
+  const java = (data.jsp_java || "").split("\n");
+  // the lines of _jspService and of the c:forEach method that show the idea; the rest is Jasper's plumbing
+  const KEEP = [/^public final class /, /public void _jspService/, /response\.setContentType/,
+    /_jspx_meth_c_005fforEach_005f0\(_jspx_page_context\)\)/, /private boolean _jspx_meth_c_005fforEach_005f0/,
+    /ForEachTag _jspx_th/, /\.setVar\(/, /\.setItems\(/, /= _jspx_th_c_005fforEach_005f0\.doStartTag\(\)/,
+    /_jspx_th_c_005fforEach_005f0\.doAfterBody\(\)/, /proprietaryEvaluate\("\$\{flight/, /out\.write\("[^"]*(<h1|<li|<a |<\/?ul)/];
+  // one pass over the line: string literals and keywords (a second pass would also match inside the inserted tags)
+  const TOKEN = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(public|private|final|class|extends|return|if|while|do|new|boolean|void|int)\b/g;
+  const highlightJava = (line) => {
+    let out = "", at = 0;
+    line.replace(TOKEN, (m, str, kw, pos) => {
+      out += esc(line.slice(at, pos)) + (str ? `<span class="s">${esc(str)}</span>` : `<span class="k">${kw}</span>`);
+      at = pos + m.length;
+      return m;
+    });
+    return out + esc(line.slice(at));
+  };
+  let shown = [], last = -2;
+  java.forEach((line, i) => {
+    if (KEEP.some(re => re.test(line))) {
+      if (i > last + 1 && shown.length) shown.push('<span class="gap">        // …</span>');
+      shown.push(highlightJava(line.replace(/\s+$/, "").replace(/^ {6,}/, m => m.slice(0, 6))));
+      last = i;
+    }
+  });
+  $("jsp-java").innerHTML = shown.length ? shown.join("\n") : '<span class="muted">(not recorded)</span>';
+  $("jsp-lines").textContent = java.length > 1 ? `${java.length} lines, ${shown.filter(l => !l.includes("gap")).length} of them shown` : "";
+
+  const where = `recorded in ${data.where} on ${data.captured_at}` + (data.commit ? `, commit ${data.commit}` : "");
+  $("provenance").textContent = where + " with site/capture.py";
+  $("footer-provenance").textContent = `All requests, responses and SQL on this page were ${where}: Tomcat 9.0.123 and PostgreSQL 18 ran the code of this repository, site/capture.py sent the requests over a plain socket and read the SQL from PostgreSQL's log (log_statement=all).`;
+
+  choose(scenario);
+})();
+</script>
+</body>
+</html>

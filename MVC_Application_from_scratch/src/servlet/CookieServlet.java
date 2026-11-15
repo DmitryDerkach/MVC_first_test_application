@@ -12,6 +12,10 @@ import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+/* Описание (2026): урок про cookie: счётчик браузеров. Если браузер не прислал cookie userId, сервер добавляет
+ * её в ответ (заголовок Set-Cookie, живёт 15 минут) и увеличивает счётчик; пока cookie жива, браузер
+ * присылает её с каждым запросом (заголовок Cookie), и повторно он не считается. Счётчик - поле сервлета:
+ * объект один на всё приложение, запросы идут из разных потоков, поэтому AtomicInteger. */
 @WebServlet("/cookies")
 public class CookieServlet extends HttpServlet{
 
@@ -32,7 +36,9 @@ public class CookieServlet extends HttpServlet{
 		}
 		resp.setContentType("text/html");
 		try(PrintWriter writer = resp.getWriter()) {
-			writer.write(counter.get());
+			// fix 2026: write(int) пишет один символ с этим кодом (1 -> символ U+0001), а не число - браузер
+			// показывал пустую страницу. Число нужно сначала превратить в строку
+			writer.write(String.valueOf(counter.get()));
 		}
 	}
 }

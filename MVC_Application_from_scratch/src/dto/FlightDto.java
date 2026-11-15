@@ -5,6 +5,9 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
 
+/* Описание (2026): рейс для показа пользователю: только id и строка-описание "MNK - LDN - ARRIVED". DTO (Data Transfer Object)
+ * отделяет то, что видит представление, от сущности Flight со всеми колонками таблицы. Конструктор, геттеры,
+ * equals/hashCode и toString пишет Lombok (закомментированный ниже код - то, что было до него). */
 @AllArgsConstructor
 @Getter
 @EqualsAndHashCode
@@ -27,7 +30,7 @@ public class FlightDto {
 //	public String getDescription() {
 //		return description;
 //	}
-	/*Эквивалс и хэшкод сгенерированы ломбоком*/
+	/*equals и hashCode сгенерированы ломбоком*/
 //	@Override
 //	public int hashCode() {
 //		final int prime = 31;
@@ -58,7 +61,7 @@ public class FlightDto {
 //			return false;
 //		return true;
 //	}
-	/*Тустринг сгенерирован ломбоком*/
+	/*toString сгенерирован ломбоком*/
 //	@Override
 //	public String toString() {
 //		return "FlightDto [id=" + id + ", description=" + description + "]";

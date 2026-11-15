@@ -2,24 +2,27 @@ package entity;
 
 import java.time.LocalDateTime;
 
+/* Описание (2026): сущность - одна строка таблицы flight, поле на колонку. Сущности живут в слоях DAO и сервиса;
+ * наружу (в сервлеты и JSP) уходят DTO. */
 public class Flight {
 	private Long id;
 	private String flightNum;
 	private LocalDateTime departureDate;
 	private String departureAirportCode;
 	private LocalDateTime arrivalDate;
-	private String arrivalAirpotrCode;
+	// fix 2026: опечатка arrivalAirpotrCode -> arrivalAirportCode (поле, конструктор, геттер, сеттер, toString)
+	private String arrivalAirportCode;
 	private Integer aircraftId;
 	private FlightStatus status;
 	
 	public Flight(Long id, String flightNum, LocalDateTime departureDate, String departureAirportCode,
-			LocalDateTime arrivalDate, String arrivalAirpotrCode, Integer aircraftId, FlightStatus status) {
+			LocalDateTime arrivalDate, String arrivalAirportCode, Integer aircraftId, FlightStatus status) {
 		this.id = id;
 		this.flightNum = flightNum;
 		this.departureDate = departureDate;
 		this.departureAirportCode = departureAirportCode;
 		this.arrivalDate = arrivalDate;
-		this.arrivalAirpotrCode = arrivalAirpotrCode;
+		this.arrivalAirportCode = arrivalAirportCode;
 		this.aircraftId = aircraftId;
 		this.status = status;	
 	}
@@ -68,12 +71,12 @@ public class Flight {
 		this.arrivalDate = arrivalDate;
 	}
 
-	public String getArrivalAirpotrCode() {
-		return arrivalAirpotrCode;
+	public String getArrivalAirportCode() {
+		return arrivalAirportCode;
 	}
 
-	public void setArrivalAirpotrCode(String arrivalAirpotrCode) {
-		this.arrivalAirpotrCode = arrivalAirpotrCode;
+	public void setArrivalAirportCode(String arrivalAirportCode) {
+		this.arrivalAirportCode = arrivalAirportCode;
 	}
 
 	public Integer getAircraftId() {
@@ -121,7 +124,7 @@ public class Flight {
 	public String toString() {
 		return "Flight [id=" + id + ", flightNum=" + flightNum + ", departureDate=" + departureDate
 				+ ", departureAirportCode=" + departureAirportCode + ", arrivalDate=" + arrivalDate
-				+ ", arrivalAirpotrCode=" + arrivalAirpotrCode + ", aircraftId=" + aircraftId + ", status=" + status
+				+ ", arrivalAirportCode=" + arrivalAirportCode + ", aircraftId=" + aircraftId + ", status=" + status
 				+ "]";
 	}
 	
