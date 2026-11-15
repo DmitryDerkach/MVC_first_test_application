@@ -29,18 +29,25 @@ jobs:
       - name: The application on Tomcat 9 + PostgreSQL in Docker
         run: ./run.sh web
       - name: Check what the application answers
+        # every answer goes into a variable first and is checked there: "producer | grep -q" fails at random under
+        # pipefail - grep exits on the first match, and the producer (curl, docker compose) gets a write error
         run: |
           set -euo pipefail
           url=http://localhost:8080
-          curl -fsS "$url/" | grep -q "<h1>MVC from scratch</h1>"
-          test "$(curl -fsS "$url/flights" | grep -c '<a href="/tickets?flightId=')" = 9
-          curl -fsS "$url/flights" | grep -qF '<a href="/tickets?flightId=7"> MNK - MSK - SCHEDULED </a>'
-          test "$(curl -fsS "$url/tickets?flightId=1" | grep -c '<li>')" = 6
-          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/tickets?flightId=abc")" = 400
-          curl -fsS "$url/cookies" | grep -qE '^[0-9]+$'
-          curl -fsS -D - -o /dev/null "$url/dispatcher" | grep -qi '^location: /flights'
-          curl -fsS -D - -o /dev/null "$url/images/users/demo-anna.png" | grep -qi '^content-type: image/png'
-          curl -fsS "$url/images/users/demo-anna.png" | cmp - MVC_Application_from_scratch/pictureStorage/users/demo-anna.png
+          fail() { echo "::error::$*"; exit 1; }
+          has() { grep -qF -- "$2" <<< "$1" || fail "expected to find: $2"; }
+          count() { local n; n="$(grep -cF -- "$2" <<< "$1" || true)"; [ "$n" = "$3" ] || fail "expected $3 x '$2', found $n"; }
+          has "$(curl -fsS "$url/")" "<h1>MVC from scratch</h1>"
+          flights="$(curl -fsS "$url/flights")"
+          count "$flights" '<a href="/tickets?flightId=' 9
+          has "$flights" '<a href="/tickets?flightId=7"> MNK - MSK - SCHEDULED </a>'
+          count "$(curl -fsS "$url/tickets?flightId=1")" '<li>' 6
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/tickets?flightId=abc")" = 400 ] || fail "/tickets?flightId=abc is not 400"
+          [[ "$(curl -fsS "$url/cookies")" =~ ^[0-9]+$ ]] || fail "/cookies is not a number"
+          has "$(curl -fsS -D - -o /dev/null "$url/dispatcher" | tr -d '\r')" "Location: /flights"
+          has "$(curl -fsS -D - -o /dev/null "$url/images/users/demo-anna.png" | tr -d '\r')" "Content-Type: image/png"
+          curl -fsS -o /tmp/anna.png "$url/images/users/demo-anna.png"
+          cmp /tmp/anna.png MVC_Application_from_scratch/pictureStorage/users/demo-anna.png || fail "the picture differs"
           # registration: a Cyrillic name (from a file), an image whose name tries to leave the picture folder
           printf '%s' 'Мария Тестова' > /tmp/name.txt
           location="$(curl -fsS -o /dev/null -w '%{redirect_url}' -F 'name=</tmp/name.txt' -F birthday=1999-12-31 \
@@ -48,16 +55,19 @@ jobs:
             -F 'image=@MVC_Application_from_scratch/pictureStorage/users/demo-anna.png;filename=../../escape.png;type=image/png' \
             "$url/registration")"
           echo "redirected to $location"
-          echo "$location" | grep -qE '/users\?id=[0-9]+$'
-          curl -fsS "$location" | grep -qF '<b>Мария Тестова</b>, ci@example.com'
-          docker compose exec -T tomcat sh -c 'test ! -e /escape.png && ls /pictureStorage/users | grep -q -- "-escape.png"'
-          curl -fsS -F name=X -F birthday=bad -F email=x@example.com -F password=x -F role=USER -F gender=OTHER \
-            "$url/registration" | grep -qF '<span>Gender is invalid</span>'
-          docker compose logs db | grep -qF 'insert into users'
+          [[ "$location" =~ /users\?id=[0-9]+$ ]] || fail "unexpected redirect: $location"
+          has "$(curl -fsS "$location")" '<b>Мария Тестова</b>, ci@example.com'
+          docker compose exec -T tomcat test ! -e /escape.png || fail "the picture was written outside the storage"
+          has "$(docker compose exec -T tomcat ls /pictureStorage/users)" "-escape.png"
+          has "$(curl -fsS -F name=X -F birthday=bad -F email=x@example.com -F password=x -F role=USER -F gender=OTHER \
+            "$url/registration")" '<span>Gender is invalid</span>'
+          has "$(docker compose logs db)" 'insert into users'
+          echo "all answers are as expected"
       - name: The console Runner (all steps, then one)
         run: |
           ./run.sh runner
-          ./run.sh runner flightService | grep -qF 'FlightDto(id=7, description= MNK - MSK - SCHEDULED )'
+          out="$(./run.sh runner flightService)"
+          grep -qF 'FlightDto(id=7, description= MNK - MSK - SCHEDULED )' <<< "$out"
       - name: Stop
         if: always()
         run: ./run.sh stop
