@@ -37,14 +37,18 @@ jobs:
           fail() { echo "::error::$*"; exit 1; }
           has() { grep -qF -- "$2" <<< "$1" || fail "expected to find: $2"; }
           count() { local n; n="$(grep -cF -- "$2" <<< "$1" || true)"; [ "$n" = "$3" ] || fail "expected $3 x '$2', found $n"; }
-          has "$(curl -fsS "$url/")" "<h1>MVC from scratch</h1>"
-          flights="$(curl -fsS "$url/flights")"
+          # login stage: AuthorizationFilter - an anonymous request goes to /login, after a login the cookie jar is used
+          jar="$(mktemp)"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/flights")" = 302 ] || fail "an anonymous /flights is not redirected"
+          has "$(curl -sS -D - -o /dev/null -c "$jar" -b "$jar" -d email=anna@example.com -d password=anna2021 "$url/login" | tr -d '')" "Location: /flights"
+          has "$(curl -fsS -b "$jar" "$url/")" "<h1>MVC from scratch</h1>"
+          flights="$(curl -fsS -b "$jar" "$url/flights")"
           count "$flights" '<a href="/tickets?flightId=' 9
           has "$flights" '<a href="/tickets?flightId=7"> MNK - MSK - SCHEDULED </a>'
-          count "$(curl -fsS "$url/tickets?flightId=1")" '<li>' 6
-          [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/tickets?flightId=abc")" = 400 ] || fail "/tickets?flightId=abc is not 400"
-          [[ "$(curl -fsS "$url/cookies")" =~ ^[0-9]+$ ]] || fail "/cookies is not a number"
-          has "$(curl -fsS -D - -o /dev/null "$url/dispatcher" | tr -d '\r')" "Location: /flights"
+          count "$(curl -fsS -b "$jar" "$url/tickets?flightId=1")" '<li>' 6
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$url/tickets?flightId=abc")" = 400 ] || fail "/tickets?flightId=abc is not 400"
+          [[ "$(curl -fsS -b "$jar" "$url/cookies")" =~ ^[0-9]+$ ]] || fail "/cookies is not a number"
+          has "$(curl -fsS -D - -o /dev/null -b "$jar" "$url/dispatcher" | tr -d '\r')" "Location: /flights"
           has "$(curl -fsS -D - -o /dev/null "$url/images/users/demo-anna.png" | tr -d '\r')" "Content-Type: image/png"
           curl -fsS -o /tmp/anna.png "$url/images/users/demo-anna.png"
           cmp /tmp/anna.png MVC_Application_from_scratch/pictureStorage/users/demo-anna.png || fail "the picture differs"
@@ -56,7 +60,7 @@ jobs:
             "$url/registration")"
           echo "redirected to $location"
           [[ "$location" =~ /users\?id=[0-9]+$ ]] || fail "unexpected redirect: $location"
-          has "$(curl -fsS "$location")" '<b>Мария Тестова</b>, ci@example.com'
+          has "$(curl -fsS -b "$jar" "$location")" '<b>Мария Тестова</b>, ci@example.com'
           docker compose exec -T tomcat test ! -e /escape.png || fail "the picture was written outside the storage"
           has "$(docker compose exec -T tomcat ls /pictureStorage/users)" "-escape.png"
           has "$(curl -fsS -F name=X -F birthday=bad -F email=x@example.com -F password=x -F role=USER -F gender=OTHER \
