@@ -3,6 +3,14 @@
 [![Build, run and test](https://github.com/DmitryDerkach/MVC_first_test_application/actions/workflows/ci.yml/badge.svg)](https://github.com/DmitryDerkach/MVC_first_test_application/actions/workflows/ci.yml)
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/DmitryDerkach/MVC_first_test_application?quickstart=1)
 
+> ### This is the branch `login-and-filters`: the next stage of the project
+>
+> It adds the work of **17–22 November 2021** that was never committed: **filters** (`CharsetFilter`, `LoggingFilter`, `UnsafeFilter` for `/admin`, `AuthorizationFilter`), **login and logout** (`LoginServlet`, `LogoutServlet`, `login.jsp`, `UserMapper`, `UserDao.findByEmailAndPassword`, `UserService.login`), `UrlPath` with the paths, and a start of **localization** (`LocaleRunner`, `translations_en_EN/ru_RU.properties`). The commits of the stage have the dates of the files; they are joined to the cleaned-up project by a merge commit.
+>
+> It is a branch and not a part of `master` because it **changes how the whole application behaves**: `AuthorizationFilter` lets only `/login`, `/registration` and `/images` through, and sends everyone else to the login page. The lessons below (and the "under the hood" page) describe `master`, where every page is open. Here you log in first: **`anna@example.com` / `anna2021`** (user) or `oleg@example.com` / `oleg2021` (admin) are in the demo data.
+>
+> `./run.sh test` (36 tests: the web tests log in once and send the session cookie, three new tests cover the login page, a wrong password and the open paths) and `./run.sh web` (the curl walk-through shows the redirect to `/login` and then logs in) work as described below. Small effects of the stage: `CharsetFilter` adds `;charset=UTF-8` to every response, also to images; `/sessions` shows the user that is already in the session; `LogoutServlet` redirects to `/login`. Not finished in 2021 and not finished now: `LocaleRunner` is a console experiment, the pages are not translated; the stage works in the course project, the filter `UnsafeFilter` (`/admin`) has no page behind it.
+
 The web application I wrote in **November 2021** while following the **dmdev** course, right after [Http_Servlets](https://github.com/DmitryDerkach/Http_Servlets) (HTTP and the first servlets) and [JDBC](https://github.com/DmitryDerkach/JDBC) (the flight database). It builds a web application **without any framework**: a servlet is the **controller**, services and DAOs with plain JDBC are the **model**, JSP pages with JSTL are the **view** — exactly the layers that Spring MVC later generates for you. 11 commits, from 2021-11-13 to 2021-12-05; the course's final project ([FinalProjectRepository](https://github.com/DmitryDerkach/FinalProjectRepository), a pharmacy) continues from here with login, filters and roles.
 
 In 2026 I fixed the bugs I found (including a file upload that could write anywhere on the server), finished the methods that were left as IDE stubs, made the commented-out lesson steps runnable again, added explanations to every class and packed everything into **one command**: PostgreSQL and Tomcat 9 in Docker, a fresh database on every run, and 34 JUnit tests that start a real embedded Tomcat. A GitHub Actions job runs all of it on every push (see [2026 clean-up](#2026-clean-up)).
@@ -579,7 +587,7 @@ The rest of the code is intentionally left as I wrote it in 2021.
 
 ### Known issues (left as-is)
 
-- **Passwords are stored as plain text** and there is no login yet — the course adds authentication in the final project. Don't reuse a real password in the demo.
+- **Passwords are stored as plain text** and the login of this stage (`LoginServlet`) compares the password in the database as it is — the course adds real authentication in the final project. Don't reuse a real password in the demo.
 - **No connection pool:** every DAO call opens a new database connection (the pool was a JDBC lesson). Fine for a demo, slow under load.
 - The pages link to absolute paths (`/flights`, `/tickets?...`), so the application works only as the root application of Tomcat (context path `/`), as it was deployed from Eclipse.
 - A successful registration doesn't log the user in, and a failed one shows an empty form again (the entered values are not kept).

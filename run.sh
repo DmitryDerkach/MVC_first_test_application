@@ -52,14 +52,18 @@ web() {
   jar="$tmp/cookies.txt"
   trap 'rm -rf "$tmp"' RETURN
 
-  show "$URL/flights"
-  show "$URL/tickets?flightId=1"
-  show -i "$URL/dispatcher"
-  show "$URL/dispatcher?mode=include"
+  # login stage: AuthorizationFilter sends everyone without a session to /login, only /login, /registration
+  # and /images are open. First an anonymous request, then the login of a demo user (02_data.sql)
+  show -i "$URL/flights"
+  show -i -c "$jar" -b "$jar" -d "email=anna@example.com" -d "password=anna2021" "$URL/login"
+  show -b "$jar" "$URL/flights"
+  show -b "$jar" "$URL/tickets?flightId=1"
+  show -i -b "$jar" "$URL/dispatcher"
+  show -b "$jar" "$URL/dispatcher?mode=include"
   show -i -c "$jar" -b "$jar" "$URL/cookies"
   show -i -c "$jar" -b "$jar" "$URL/cookies"
-  show -c "$jar" -b "$jar" "$URL/sessions"
-  title "curl -b cookies.txt $URL/flights   (the session has a user now: the header shows Log out)"
+  show -b "$jar" "$URL/sessions"
+  title "curl -b cookies.txt $URL/flights   (the session has the logged-in user: the header shows Log out)"
   curl -sS -b "$jar" "$URL/flights" | grep -A2 '<form'
   # the name goes through a file: curl on Windows would turn a Cyrillic command-line argument into "??????"
   printf '%s' 'Иван Петров' > "$tmp/name.txt"
@@ -71,7 +75,7 @@ web() {
   printf '%s\n' "$answer" | grep -iE '^(HTTP|location)'
   location="$(printf '%s\n' "$answer" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')"
   title "curl $URL$location   (where the registration redirected)"
-  curl -sS "$URL$location" | grep -E '<li|<b>|<p id' || true
+  curl -sS -b "$jar" "$URL$location" | grep -E '<li|<b>|<p id' || true
   title "PostgreSQL log: the SQL the application sent for these requests"
   docker_cmd compose logs --no-log-prefix db | grep -F '[PostgreSQL JDBC Driver]' | grep -E 'execute|DETAIL' \
     | sed -e 's/^\[PostgreSQL JDBC Driver\] //' || true

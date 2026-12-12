@@ -45,6 +45,8 @@ class WebAppTest {
 	private static final Path PICTURES = Path.of(System.getProperty("image.base.url"));
 	private static Tomcat tomcat;
 	private static String baseUrl;
+	// login stage: the session cookie of a logged-in demo user; the tests send it unless they bring their own cookie
+	private static String loginCookie;
 	// no redirects are followed: the tests look at the 302 answers themselves
 	private static final HttpClient client = HttpClient.newHttpClient();
 
@@ -75,6 +77,8 @@ class WebAppTest {
 		((StandardJarScanner) context.getJarScanner()).setScanClassPath(false);
 		tomcat.start();
 		baseUrl = "http://localhost:" + tomcat.getConnector().getLocalPort();
+		// login stage: AuthorizationFilter lets only /login, /registration and /images through without a logged-in user
+		loginCookie = login("anna@example.com", "anna2021");
 	}
 
 	@AfterAll
@@ -85,10 +89,39 @@ class WebAppTest {
 
 	// ---------- HTTP helpers ----------
 
+	/** POST /login with the form fields; returns the session cookie ("JSESSIONID=...") of the new session. */
+	private static String login(String email, String password) throws Exception {
+		HttpResponse<String> response = loginRequest(email, password);
+		assertEquals(302, response.statusCode());
+		assertEquals("/flights", response.headers().firstValue("Location").map(l -> l.replaceFirst("^https?://[^/]+", "")).orElse(""));
+		return response.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+	}
+
+	private static HttpResponse<String> loginRequest(String email, String password) throws Exception {
+		String body = "email=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
+				+ "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
+		HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/login"))
+				.header("Content-Type", "application/x-www-form-urlencoded")
+				.POST(HttpRequest.BodyPublishers.ofString(body)).build();
+		return client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+	}
+
+	private static boolean hasCookie(String... headers) {
+		for (int i = 0; i < headers.length; i += 2) {
+			if (headers[i].equalsIgnoreCase("Cookie")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static HttpResponse<String> get(String path, String... headers) throws Exception {
 		HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
 		if (headers.length > 0) {
 			builder.headers(headers);
+		}
+		if (!hasCookie(headers)) {
+			builder.header("Cookie", loginCookie);
 		}
 		return client.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 	}
@@ -98,6 +131,9 @@ class WebAppTest {
 				.POST(HttpRequest.BodyPublishers.noBody());
 		if (headers.length > 0) {
 			builder.headers(headers);
+		}
+		if (!hasCookie(headers)) {
+			builder.header("Cookie", loginCookie);
 		}
 		return client.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 	}
@@ -236,7 +272,7 @@ class WebAppTest {
 		String userId = cookie(first, "userId");
 		assertEquals("userId=1", userId);
 		int visitors = Integer.parseInt(first.body()); // was a single control character before the fix
-		HttpResponse<String> again = get("/cookies", "Cookie", userId);
+		HttpResponse<String> again = get("/cookies", "Cookie", userId + "; " + loginCookie);
 		assertEquals("", cookie(again, "userId"), "a returning browser gets no new cookie");
 		assertEquals(visitors, Integer.parseInt(again.body()), "and is not counted again");
 		assertEquals(visitors + 1, Integer.parseInt(get("/cookies").body()), "a browser without the cookie is new");
@@ -244,20 +280,39 @@ class WebAppTest {
 
 	@Test
 	void sessionKeepsTheUserAndLogoutRemovesIt() throws Exception {
-		HttpResponse<String> sessions = get("/sessions");
-		String session = cookie(sessions, "JSESSIONID");
-		assertTrue(session.startsWith("JSESSIONID="), sessions.headers().map().toString());
-		assertTrue(sessions.body().contains("new session: true"), sessions.body());
-		assertTrue(sessions.body().contains("UserDto(id=25, mail=test@example.com)"), sessions.body());
-		assertTrue(get("/sessions", "Cookie", session).body().contains("new session: false"));
+		// login stage: the session with the user is created by the login, /sessions only shows what is in it
+		String session = login("oleg@example.com", "oleg2021");
+		HttpResponse<String> sessions = get("/sessions", "Cookie", session);
+		assertTrue(sessions.body().contains("new session: false"), sessions.body());
+		assertTrue(sessions.body().contains("oleg@example.com"), sessions.body());
 
 		assertTrue(get("/flights", "Cookie", session).body().contains("<button type=\"submit\">Log out</button>"));
-		assertFalse(get("/flights").body().contains("Log out"), "no session - no button");
+		HttpResponse<String> anonymous = get("/flights", "Cookie", "JSESSIONID=no-such-session");
+		assertEquals(302, anonymous.statusCode(), "no session - AuthorizationFilter sends the browser to the login page");
+		assertEquals("/login", anonymous.headers().firstValue("Location").map(l -> l.replaceFirst("^https?://[^/]+", "")).orElse(""));
 
 		HttpResponse<String> logout = post("/logout", "Cookie", session);
 		assertEquals(302, logout.statusCode());
-		assertEquals("/flights", logout.headers().firstValue("Location").orElse(""));
-		assertFalse(get("/flights", "Cookie", session).body().contains("Log out"), "the session is gone");
+		assertEquals("/login", logout.headers().firstValue("Location").map(l -> l.replaceFirst("^https?://[^/]+", "")).orElse(""));
+		assertEquals(302, get("/flights", "Cookie", session).statusCode(), "the session is gone");
+	}
+
+	@Test
+	void loginPageAndWrongPassword() throws Exception {
+		HttpResponse<String> page = get("/login", "Cookie", "JSESSIONID=no-such-session");
+		assertEquals(200, page.statusCode(), "the login page is open without a session");
+		assertTrue(page.body().contains("name=\"password\""), page.body());
+
+		HttpResponse<String> wrong = loginRequest("anna@example.com", "wrong");
+		assertEquals(302, wrong.statusCode());
+		assertTrue(wrong.headers().firstValue("Location").orElse("").endsWith("/login?error&email=anna@example.com"));
+		assertEquals("", cookie(wrong, "JSESSIONID"), "a failed login creates no session");
+	}
+
+	@Test
+	void registrationAndImagesAreOpenWithoutALogin() throws Exception {
+		assertEquals(200, get("/registration", "Cookie", "JSESSIONID=no-such-session").statusCode());
+		assertEquals(404, get("/images/users/missing.png", "Cookie", "JSESSIONID=no-such-session").statusCode());
 	}
 
 	// ---------- lesson 3: redirect, forward, include ----------
@@ -318,7 +373,8 @@ class WebAppTest {
 		HttpResponse<byte[]> image = client.send(HttpRequest.newBuilder(URI.create(
 				baseUrl + "/images/" + user.getImage().replace(" ", "%20"))).build(), HttpResponse.BodyHandlers.ofByteArray());
 		assertEquals(200, image.statusCode());
-		assertEquals("image/png", image.headers().firstValue("Content-Type").orElse(""));
+		// login stage: CharsetFilter sets the character encoding of every response, so "image/png;charset=UTF-8"
+		assertTrue(image.headers().firstValue("Content-Type").orElse("").startsWith("image/png"));
 		assertArrayEquals(png(), image.body());
 	}
 
@@ -439,7 +495,7 @@ class WebAppTest {
 		HttpResponse<byte[]> demo = client.send(HttpRequest.newBuilder(URI.create(baseUrl + "/images/users/demo-anna.png")).build(),
 				HttpResponse.BodyHandlers.ofByteArray());
 		assertEquals(200, demo.statusCode());
-		assertEquals("image/png", demo.headers().firstValue("Content-Type").orElse(""));
+		assertTrue(demo.headers().firstValue("Content-Type").orElse("").startsWith("image/png"));
 		assertArrayEquals(png(), demo.body());
 		assertEquals(404, get("/images/users/missing.png").statusCode());
 		assertEquals(404, get("/images/users/").statusCode(), "a folder is not a picture");
@@ -464,6 +520,5 @@ class WebAppTest {
 	@Test
 	void unknownPathIs404() throws Exception {
 		assertEquals(404, get("/missing").statusCode());
-		assertEquals(404, get("/login").statusCode(), "there is no login in this project");
-	}
+			}
 }
