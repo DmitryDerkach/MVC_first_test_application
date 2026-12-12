@@ -318,7 +318,7 @@ Spring MVC doesn't replace any of this; it writes the repetitive parts for you. 
 flowchart LR
     subgraph here["This repository"]
         direction LR
-        T1["Tomcat 9"] --> S1["FlightServlet<br/>@WebServlet(&quot;/flights&quot;)"]
+        T1["Tomcat 9"] --> S1["FlightServlet<br/>@WebServlet(#quot;/flights#quot;)"]
         S1 --> FS["FlightService.getInstance()"]
         FS --> FD["FlightDao<br/>(PreparedStatement)"]
         S1 --> J1["forward to<br/>/WEB-INF/jsp/flights.jsp"]
@@ -326,10 +326,10 @@ flowchart LR
     subgraph boot["Spring MVC"]
         direction LR
         T2["embedded Tomcat"] --> DS["DispatcherServlet"]
-        DS --> C2["@Controller<br/>@GetMapping(&quot;/flights&quot;)"]
+        DS --> C2["@Controller<br/>@GetMapping(#quot;/flights#quot;)"]
         C2 --> FS2["@Service (injected)"]
         FS2 --> FD2["@Repository /<br/>JdbcTemplate, JPA"]
-        C2 --> J2["return &quot;flights&quot;<br/>ViewResolver → JSP / Thymeleaf"]
+        C2 --> J2["return #quot;flights#quot;<br/>ViewResolver → JSP / Thymeleaf"]
     end
     classDef tomcat fill:#E3EBFB,stroke:#1B4DB1,color:#14213D
     classDef controller fill:#DFF2E7,stroke:#2E8B57,color:#14213D
