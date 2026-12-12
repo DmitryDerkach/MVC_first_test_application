@@ -40,7 +40,7 @@ jobs:
           # login stage: AuthorizationFilter - an anonymous request goes to /login, after a login the cookie jar is used
           jar="$(mktemp)"
           [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/flights")" = 302 ] || fail "an anonymous /flights is not redirected"
-          has "$(curl -sS -D - -o /dev/null -c "$jar" -b "$jar" -d email=anna@example.com -d password=anna2021 "$url/login" | tr -d '')" "Location: /flights"
+          has "$(curl -sS -D - -o /dev/null -c "$jar" -b "$jar" -d email=anna@example.com -d password=anna2021 "$url/login" | tr -d '\r')" "Location: /flights"
           has "$(curl -fsS -b "$jar" "$url/")" "<h1>MVC from scratch</h1>"
           flights="$(curl -fsS -b "$jar" "$url/flights")"
           count "$flights" '<a href="/tickets?flightId=' 9
