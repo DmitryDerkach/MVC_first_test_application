@@ -12,11 +12,12 @@ import javax.servlet.http.HttpServletResponse;
 
 import lombok.SneakyThrows;
 import service.ImageService;
+import util.UrlPath;
 
 /* Описание (2026): отдаёт картинки пользователей с диска. Маппинг "/images/*" - один сервлет на все URL,
  * которые начинаются с /images/: /images/users/demo-anna.png -> файл users/demo-anna.png в папке
  * image.base.url. Картинки лежат вне WebContent, поэтому их не может отдать стандартный DefaultServlet. */
-@WebServlet("/images/*")
+@WebServlet(UrlPath.IMAGES + "/*")
 public class ImageServlet  extends HttpServlet{
 
 	// fix 2026: опечатка getInstace -> getInstance

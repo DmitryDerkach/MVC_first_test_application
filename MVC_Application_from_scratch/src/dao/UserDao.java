@@ -1,13 +1,14 @@
 package dao;
 
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
 import entity.Gender;
 import entity.Role;
 import entity.User;
@@ -32,6 +33,24 @@ public class UserDao implements Dao<Integer, User> {
 	private static final String DELETE_SQL = "delete from users where id = ?";
 	private static final String UPDATE_SQL = "update users set name = ?, birthday = ?, email = ?, password = ?, "
 			+ "role = ?, gender = ?, image = ? where id = ?";
+
+	// stage "login" (2021-11-17): the query of the login form
+	private static final String FIND_BY_EMAIL_AND_PASSWORD_SQL = "select * from users where email = ? and password = ?";
+
+	@SneakyThrows
+	public Optional<User> findByEmailAndPassword(String email, String password) {
+		try (var connection = ConnectionManager.get();
+				var preparedStatement = connection.prepareStatement(FIND_BY_EMAIL_AND_PASSWORD_SQL)) {
+			preparedStatement.setObject(1, email);
+			preparedStatement.setObject(2, password);
+			var resultSet = preparedStatement.executeQuery();
+			User user = null;
+			if (resultSet.next()) {
+				user = buildUser(resultSet);
+			}
+			return Optional.ofNullable(user);
+		}
+	}
 
 	// fix 2026: дописано (заглушка возвращала null). Нужен странице /users
 	@Override

@@ -1,17 +1,20 @@
 package service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import dao.UserDao;
 import dto.CreateUserDto;
 import dto.ReadUserDto;
+import dto.UserDto;
 import entity.User;
 import exception.ValidationException;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.SneakyThrows;
 import mapper.CreateUserMapper;
+import mapper.UserMapper;
 import validator.CreateUserValidator;
 import validator.Error;
 import validator.ValidationResult;
@@ -30,6 +33,13 @@ public class UserService {
 	private final CreateUserMapper createUserMapper = CreateUserMapper.getInstance();
 	// fix 2026: опечатка getInstace -> getInstance
 	private final ImageService imageService = ImageService.getInstance();
+	private final UserMapper userMapper = UserMapper.getInstance();
+
+	public Optional<UserDto> login(String email, String password) {
+		return userDao.findByEmailAndPassword(email, password)
+				.map(userMapper::mapFrom);
+	}
+
 	@SneakyThrows
 	public Integer create(CreateUserDto userDto) {
 		ValidationResult validationResult = createUserValidator.isValid(userDto);

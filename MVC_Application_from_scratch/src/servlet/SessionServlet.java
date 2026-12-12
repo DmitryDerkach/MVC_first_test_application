@@ -26,9 +26,9 @@ public class SessionServlet extends HttpServlet{
 		UserDto user = (UserDto) session.getAttribute(USER);
 		if (user == null) {
 			user = UserDto.builder()
-					.id(25L)
-					// fix 2026: опечатка gamil.com (настоящий чужой домен) -> example.com, домен для примеров
-					.mail("test@example.com")
+					.id(25)
+					// fix 2026: gamil.com (a real foreign domain, a typo) -> example.com, the domain for examples
+					.email("test@example.com")
 					.build();
 			session.setAttribute(USER, user);
 		}
